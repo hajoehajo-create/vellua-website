@@ -1,5 +1,6 @@
 import os
 import re
+import html
 import argparse
 # import openai  # Wird später entkommentiert, wenn du deinen API Key einfügen möchtest
 
@@ -156,7 +157,7 @@ def create_blog_post_html(track_title, track_date, cover_url, spotify_embed_id):
                 <li><a href="index.html#about">About</a></li>
                 <li><a href="blog.html" class="active">Blog</a></li>
                 <li><a href="index.html#contact">Contact</a></li>
-                <li><a href="https://open.spotify.com/album/3D4yYorqh6vee5xRwL0CWo" class="nav-cta play-spotify-link">Listen</a></li>
+                <li><a href="https://open.spotify.com/album/{spotify_embed_id}" class="nav-cta play-spotify-link">Listen</a></li>
             </ul>
             <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false">
                 <span></span><span></span><span></span>
@@ -171,7 +172,7 @@ def create_blog_post_html(track_title, track_date, cover_url, spotify_embed_id):
         <a href="index.html#about" class="mobile-nav-link">About</a>
         <a href="blog.html" class="mobile-nav-link">Blog</a>
         <a href="index.html#contact" class="mobile-nav-link">Contact</a>
-        <a href="https://open.spotify.com/album/3D4yYorqh6vee5xRwL0CWo" class="mobile-nav-link play-spotify-link" style="color: #1DB954;">Listen Now</a>
+        <a href="https://open.spotify.com/album/{spotify_embed_id}" class="mobile-nav-link play-spotify-link" style="color: #1DB954;">Listen Now</a>
     </div>
     <main class="content-wrapper">
         <section class="blog-detail-section fade-in">
@@ -280,7 +281,8 @@ def create_blog_post_html(track_title, track_date, cover_url, spotify_embed_id):
     print(f"✅ Blog-Artikel generiert: {filename}")
     
     # 3. Blog-Übersichtsseite aktualisieren
-    update_blog_index(track_title, track_date, cover_url, filename)
+    excerpt = make_excerpt(html_content, track_title)
+    update_blog_index(track_title, track_date, cover_url, filename, excerpt)
     
     # 4. Sitemap aktualisieren
     update_sitemap(filename)
@@ -316,31 +318,42 @@ def update_sitemap(filename):
         f.write(content)
     print(f"✅ Sitemap aktualisiert: {new_url}")
     
-def get_new_grid_card(track_title, track_date, cover_url, filename):
+def make_excerpt(html_content, track_title, max_length=150):
+    """Teaser text for the blog cards: the opening of the article, cut at a word boundary."""
+    match = re.search(r'<p[^>]*>(.*?)</p>', html_content, re.DOTALL)
+    text = re.sub(r'<[^>]+>', '', match.group(1)) if match else ''
+    text = html.escape(html.unescape(' '.join(text.split())), quote=False)
+    if not text:
+        return f"The story behind {track_title}."
+    if len(text) <= max_length:
+        return text
+    return text[:max_length].rsplit(' ', 1)[0].rstrip(' ,;:–—-') + '…'
+
+def get_new_grid_card(track_title, track_date, cover_url, filename, excerpt):
     return f"""
             <a href="{filename}" class="blog-card fade-in">
                 <img class="blog-img" src="{cover_url}" alt="{track_title} Cover">
                 <div class="blog-content">
                     <span class="blog-meta">{track_date} • New Release</span>
                     <h2 class="blog-title">{track_title}</h2>
-                    <p class="blog-excerpt">Discover the acoustic journey behind our new song. A space of peace in a loud world.</p>
+                    <p class="blog-excerpt">{excerpt}</p>
                     <span class="blog-readmore">Read full story →</span>
                 </div>
             </a>"""
 
-def get_new_slide_card(track_title, track_date, cover_url, filename):
+def get_new_slide_card(track_title, track_date, cover_url, filename, excerpt):
     return f"""
                         <a href="{filename}" class="blog-slide-card">
                             <img class="blog-slide-img" src="{cover_url}" alt="{track_title} Cover">
                             <div class="blog-slide-content">
                                 <span class="blog-meta">{track_date} • New Release</span>
                                 <h3 class="blog-title">{track_title}</h3>
-                                <p class="blog-excerpt">Discover the acoustic journey behind our new song. A space of peace in a loud world.</p>
+                                <p class="blog-excerpt">{excerpt}</p>
                                 <span class="blog-readmore">Read full story →</span>
                             </div>
                         </a>"""
 
-def update_blog_index(track_title, track_date, cover_url, filename):
+def update_blog_index(track_title, track_date, cover_url, filename, excerpt):
     index_path = os.path.join(os.path.dirname(__file__), 'blog.html')
     if not os.path.exists(index_path):
         return
@@ -348,17 +361,20 @@ def update_blog_index(track_title, track_date, cover_url, filename):
     with open(index_path, 'r', encoding='utf-8') as f:
         content = f.read()
         
-    new_card = get_new_grid_card(track_title, track_date, cover_url, filename)
+    new_card = get_new_grid_card(track_title, track_date, cover_url, filename, excerpt)
             
+    # Remove an existing card for this article to avoid duplicates
+    content = re.sub(rf'\s*<a href="{re.escape(filename)}" class="blog-card.*?</a>', '', content, flags=re.DOTALL)
+
     content = content.replace('<div class="blog-grid">', f'<div class="blog-grid">{new_card}', 1)
     
     with open(index_path, 'w', encoding='utf-8') as f:
         f.write(content)
     print("✅ Blog-Übersicht (blog.html) erfolgreich aktualisiert!")
     
-    update_index_preview(track_title, track_date, cover_url, filename)
+    update_index_preview(track_title, track_date, cover_url, filename, excerpt)
 
-def update_index_preview(track_title, track_date, cover_url, filename):
+def update_index_preview(track_title, track_date, cover_url, filename, excerpt):
     import re
     index_path = os.path.join(os.path.dirname(__file__), 'index.html')
     if not os.path.exists(index_path): return
@@ -375,7 +391,7 @@ def update_index_preview(track_title, track_date, cover_url, filename):
     existing_cards = re.findall(r'(<a href="[^"]+".*?class="blog-slide-card".*?</a>)', match.group(2), re.DOTALL)
     
     # Create the new card specifically for the slider
-    new_card = get_new_slide_card(track_title, track_date, cover_url, filename)
+    new_card = get_new_slide_card(track_title, track_date, cover_url, filename, excerpt)
     
     # Check if this article already exists in the slider and remove it to avoid duplicates
     existing_cards = [c for c in existing_cards if f'href="{filename}"' not in c]

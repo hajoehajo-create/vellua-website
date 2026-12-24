@@ -1,4 +1,6 @@
+import glob
 import os
+import re
 import json
 import base64
 import urllib.request
@@ -142,6 +144,17 @@ def fetch_discography():
     # Update index.html
     update_index_html(discography)
 
+def update_nav_listen_links(url):
+    """Point the "Listen" links in the navigation of every page to the latest release."""
+    pattern = re.compile(r'(<a href=")[^"]*(" class="(?:nav-cta|mobile-nav-link) play-spotify-link")')
+    for path in glob.glob("*.html"):
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        updated = pattern.sub(lambda m: m[1] + url + m[2], content)
+        if updated != content:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(updated)
+
 def update_index_html(discography):
     if not discography:
         return
@@ -149,8 +162,6 @@ def update_index_html(discography):
     
     with open("index.html", "r") as f:
         content = f.read()
-    
-    import re
     
     # Check if this is a NEW release compared to current index.html
     # We look for the hero title to determine the "top" song
@@ -186,6 +197,7 @@ def update_index_html(discography):
     # Generic description logic used across both Hero and OG
     new_desc = f"Creating spaces of peace in a loud world. Discover our brand new single '{latest['title']}', connecting ancient acoustic traditions with modern sonic landscapes."
     content = re.sub(r'(<meta property="og:description" content=")(.*?)(">)', f'\\1{new_desc}\\3', content)
+    content = re.sub(r'(<meta name="description" content=")(.*?)(">)', f'\\1{new_desc}\\3', content)
     
     # Update Hero Title
     content = re.sub(r'(<h2 class="slide-title">)(.*?)(</h2>)', f'\\1{latest["title"]}\\3', content)
@@ -194,8 +206,11 @@ def update_index_html(discography):
     image_pattern = re.compile(r'(<div class="hero-image-wrapper">\s*<img src=")(.*?)(".*?\balt=")(.*?)(".*?\bclass="slide-image".*?>)', re.DOTALL)
     content = image_pattern.sub(f'\\1{latest["image"]}\\3{latest["title"]} Cover\\5', content)
     
-    # Update Hero Spotify Link (targeting the play-spotify-link class)
-    content = re.sub(r'(<a href=")(.*?)(" class="cta-button play-spotify-link">Listen</a>)', f'\\1{latest["url"]}\\3', content)
+    # Update Hero Spotify Link and its tracking label
+    hero_link_pattern = re.compile(r'(<a href=")[^"]*(" class="cta-button play-spotify-link[^>]*data-track-action="Spotify_Hero_Click" data-track-label=")[^"]*(")')
+    content, hero_links = hero_link_pattern.subn(lambda m: m[1] + latest["url"] + m[2] + latest["title"] + m[3], content)
+    if not hero_links:
+        print("⚠️  Warning: Hero Listen button not found in index.html")
     
     # Update Hero Description
     hero_desc_pattern = re.compile(r'(<p class="hero-desc">)(.*?)(</p>)', re.DOTALL)
@@ -212,6 +227,8 @@ def update_index_html(discography):
     
     with open("index.html", "w") as f:
         f.write(updated_content)
+    
+    update_nav_listen_links(latest["url"])
     
     print("\nSuccessfully updated index.html with Hero Section and Grid.")
     
